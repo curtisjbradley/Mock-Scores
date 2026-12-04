@@ -69,16 +69,12 @@
   font-weight: 700;
   color: var(--text);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dash-sidebar-subtitle {
   font-size: 0.78rem;
   color: var(--text-muted);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dash-sidebar-toggle {
@@ -227,6 +223,10 @@
   font-weight: bold;
 }
 
+.dash-sidebar-titles--collapsed {
+  display: none;
+}
+
 /* ── Responsive: stack the sidebar on top as a horizontal rail on mobile ──── */
 @media (max-width: 48rem) {
   .dash-shell {
@@ -271,5 +271,8 @@
 
   .dash-sidebar--collapsed .dash-nav-label {
     display: inline;
+  }
+  .dash-sidebar-titles--collapsed {
+    display: flex;
   }
 }
