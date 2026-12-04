@@ -324,9 +324,6 @@ export default function CoachLayout({ isOrganizerView = false }: Props) {
       />
     );
 
-  const title = `${tournament.team_name} (${tournament.team_code})`;
-  const subtitle = tournament.name;
-
   const contextValue: CoachContextValue = {
     tournamentId,
     teamId,
@@ -358,8 +355,18 @@ export default function CoachLayout({ isOrganizerView = false }: Props) {
         items={NAV_ITEMS}
         active={activeTab}
         onChange={(tab) => navigate(`${base}/${tab}`)}
-        title={title}
-        subtitle={subtitle}
+        title={
+          <span>
+            <span className="team-chunk">{tournament.team_name} </span>{" "}
+            <span className="team-chunk">({tournament.team_code})</span>
+          </span>
+        }
+        subtitle={
+          <span>
+            <span className="team-chunk">Tournament:</span>{" "}
+            <span className="team-chunk">{tournament.name}</span>
+          </span>
+        }
         storageKey="coach-sidebar-collapsed"
         ariaLabel="Coach dashboard sections"
       />
@@ -368,7 +375,9 @@ export default function CoachLayout({ isOrganizerView = false }: Props) {
         {isOrganizerView && (
           <div className="coach-view-banner" role="status">
             <strong>Organizer preview</strong>
-            <span>You are viewing {title}&rsquo;s coach dashboard.</span>
+            <span>
+              You are viewing {tournament.team_code}';s coach dashboard.
+            </span>
           </div>
         )}
         <button

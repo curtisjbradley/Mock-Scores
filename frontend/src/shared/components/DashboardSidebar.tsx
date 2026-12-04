@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import Icon from "./Icon";
 
 export interface DashboardNavItem<T extends string> {
@@ -16,8 +16,8 @@ interface Props<T extends string> {
   active: T;
   onChange: (key: T) => void;
   /** Title shown at the top of the sidebar (e.g. team code or tournament name). */
-  title: string;
-  subtitle?: string;
+  title: ReactNode;
+  subtitle?: ReactNode;
   /** Persisted independently for each dashboard type. */
   storageKey: string;
   /** Accessible label for the nav landmark. */

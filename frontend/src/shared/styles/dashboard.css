@@ -62,6 +62,10 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  width: 100%;
+}
+.team-chunk {
+  display: inline-block;
 }
 
 .dash-sidebar-title {
@@ -78,6 +82,7 @@
   font-size: 0.78rem;
   color: var(--text-muted);
   overflow: hidden;
+  text-align: center;
 }
 
 .dash-sidebar-toggle {
