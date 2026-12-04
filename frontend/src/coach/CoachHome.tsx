@@ -30,7 +30,7 @@ const CoachHome = () => {
             >
               <div className="org-tournament-info">
                 <span className="org-tournament-name">
-                  {t.team_name} - {t.name}
+                  {t.team_name} ({t.team_code}) - {t.name}
                 </span>
                 <span className="org-tournament-meta">
                   {t.start_date
@@ -39,9 +39,6 @@ const CoachHome = () => {
                   {" · "} @ {t.location}
                   {" · "}
                   {t.num_teams} teams · {t.num_rounds} rounds
-                </span>
-                <span className="org-tournament-meta">
-                  {t.team_name} ({t.team_code})
                 </span>
               </div>
             </button>

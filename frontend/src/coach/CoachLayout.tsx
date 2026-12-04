@@ -324,7 +324,7 @@ export default function CoachLayout({ isOrganizerView = false }: Props) {
       />
     );
 
-  const title = tournament.team_name || "Team";
+  const title = `${tournament.team_name} (${tournament.team_code})`;
   const subtitle = tournament.name;
 
   const contextValue: CoachContextValue = {
@@ -381,7 +381,7 @@ export default function CoachLayout({ isOrganizerView = false }: Props) {
             )
           }
         >
-          {isOrganizerView ? "Back to Organizer View" : "All tournaments"}
+          {isOrganizerView ? "Back to Organizer View" : "All My Teams"}
         </button>
 
         <Outlet context={contextValue} />
