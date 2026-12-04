@@ -93,7 +93,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     );
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type,Authorization,X-CSRF-Token",
+      "Content-Type,Authorization,X-CSRF-Token,sentry-trace,baggage",
     );
   }
   // The response varies by request Origin, so caches must key on it.
