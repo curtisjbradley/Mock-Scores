@@ -69,14 +69,14 @@ export default function DashboardSidebar<T extends string>({
       className={`dash-sidebar${collapsed ? " dash-sidebar--collapsed" : ""}`}
     >
       <div className="dash-sidebar-head">
-        {!collapsed && (
-          <div className="dash-sidebar-titles">
-            <span className="dash-sidebar-title">{title}</span>
-            {subtitle && (
-              <span className="dash-sidebar-subtitle">{subtitle}</span>
-            )}
-          </div>
-        )}
+        <div
+          className={`dash-sidebar-titles${collapsed ? " dash-sidebar-titles--collapsed" : ""}`}
+        >
+          <span className="dash-sidebar-title">{title}</span>
+          {subtitle && (
+            <span className="dash-sidebar-subtitle">{subtitle}</span>
+          )}
+        </div>
         <button
           type="button"
           className="dash-sidebar-toggle"
