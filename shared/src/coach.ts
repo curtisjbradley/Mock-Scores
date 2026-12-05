@@ -67,9 +67,8 @@ export interface IStudent {
   student_name: string;
   pronouns: string | null;
   custom_data?: {
-    field: string;
-    type: string;
-    value: string | number;
+    column_id: string;
+    value: string | number | boolean;
   }[];
 }
 
@@ -102,6 +101,8 @@ export interface ICompetitionTeam {
 }
 
 export interface ICustomRosterColumn {
+  id: string;
   field: string;
-  type: "int" | "string";
+  type: "int" | "string" | "boolean";
+  read_only: boolean;
 }

@@ -1,22 +1,31 @@
 import { Request, Response } from "express";
 import * as coachProvider from "../providers/coachProvider";
-import { AlreadyExistsError, NotFoundError } from "../errors";
+import {
+  AlreadyExistsError,
+  ImproperDataError,
+  NotFoundError,
+} from "../errors";
 import { uuidRegex } from "../authUtils";
 import type { IStudent } from "@mock-scores/shared";
 
 type CustomDatum = NonNullable<IStudent["custom_data"]>[number];
 
-/** Validates the custom_data payload: an array of {field, type, value} entries. */
+/** Validates roster value IDs and scalar values. */
 function parseCustomData(input: unknown): CustomDatum[] | null {
   if (!Array.isArray(input)) return null;
   const out: CustomDatum[] = [];
   for (const entry of input) {
     if (typeof entry !== "object" || entry === null) return null;
-    const { field, type, value } = entry as Record<string, unknown>;
-    if (typeof field !== "string" || !field.trim()) return null;
-    if (type !== "int" && type !== "string") return null;
-    if (typeof value !== "string" && typeof value !== "number") return null;
-    out.push({ field, type, value });
+    const { column_id, value } = entry as Record<string, unknown>;
+    if (typeof column_id !== "string" || !uuidRegex.test(column_id))
+      return null;
+    if (
+      typeof value !== "string" &&
+      typeof value !== "number" &&
+      typeof value !== "boolean"
+    )
+      return null;
+    out.push({ column_id, value });
   }
   return out;
 }
@@ -68,6 +77,9 @@ export async function addStudentHandler(
 export async function updateStudentCustomDataHandler(
   req: Request,
   res: Response,
+  coachTeamId?: string,
+  organizerTeamId?: string,
+  tournamentId?: string,
 ): Promise<Response> {
   const studentId = req.params.studentId as string;
   if (!uuidRegex.test(studentId))
@@ -80,8 +92,18 @@ export async function updateStudentCustomDataHandler(
   try {
     return res
       .status(200)
-      .json(await coachProvider.updateStudentCustomData(studentId, customData));
+      .json(
+        await coachProvider.updateStudentCustomData(
+          studentId,
+          customData,
+          coachTeamId,
+          organizerTeamId,
+          tournamentId,
+        ),
+      );
   } catch (e) {
+    if (e instanceof ImproperDataError)
+      return res.status(400).json({ message: e.message });
     if (e instanceof NotFoundError)
       return res.status(404).json({ message: (e as NotFoundError).message });
     throw e;

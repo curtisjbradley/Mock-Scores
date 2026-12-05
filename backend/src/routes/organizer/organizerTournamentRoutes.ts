@@ -1888,9 +1888,8 @@ router.get(
  *                 items:
  *                   type: object
  *                   properties:
- *                     field: { type: string }
- *                     type: { type: string, enum: [int, string] }
- *                     value: { oneOf: [{ type: string }, { type: number }] }
+ *                     column_id: { type: string, format: uuid }
+ *                     value: { oneOf: [{ type: string }, { type: integer }, { type: boolean }] }
  *     responses:
  *       200: { description: Updated student }
  *       400: { description: Invalid student ID or custom_data }
@@ -1898,7 +1897,15 @@ router.get(
  */
 router.put(
   "/teams/:teamId/students/:studentId/custom-data",
-  updateStudentCustomDataHandler,
+  tournamentHandler((req, res) =>
+    updateStudentCustomDataHandler(
+      req,
+      res,
+      undefined,
+      req.params.teamId as string,
+      req.tournament as string,
+    ),
+  ),
 );
 
 /**
@@ -2679,14 +2686,14 @@ router.get(
 
       const rows = rosters.map((r) => {
         const byField = new Map(
-          (r.custom_data ?? []).map((d) => [d.field, d.value]),
+          (r.custom_data ?? []).map((d) => [d.column_id, d.value]),
         );
         const cells = [
           r.team_name,
           r.student_name,
           r.pronouns ?? "",
           ...columns.map((c) => {
-            const v = byField.get(c.field);
+            const v = byField.get(c.id);
             return v == null ? "" : String(v);
           }),
         ];
@@ -3222,7 +3229,7 @@ router.get(
   }),
 );
 
-const ROSTER_COLUMN_TYPES = ["int", "string"] as const;
+const ROSTER_COLUMN_TYPES = ["int", "string", "boolean"] as const;
 type RosterColumnType = (typeof ROSTER_COLUMN_TYPES)[number];
 const isRosterColumnType = (t: unknown): t is RosterColumnType =>
   typeof t === "string" &&
@@ -3248,7 +3255,8 @@ const isRosterColumnType = (t: unknown): t is RosterColumnType =>
  *             required: [field, type]
  *             properties:
  *               field: { type: string }
- *               type: { type: string, enum: [int, string] }
+ *               type: { type: string, enum: [int, string, boolean] }
+ *               read_only: { type: boolean }
  *     responses:
  *       201: { description: Column created }
  *       400: { description: Missing/invalid field or type }
@@ -3263,14 +3271,26 @@ router.post(
       return res.status(400).json({ message: "Invalid tournament ID" });
     const field =
       typeof req.body?.field === "string" ? req.body.field.trim() : "";
-    const { type } = req.body as { type?: unknown };
+    const { type, read_only } = req.body as {
+      type?: unknown;
+      read_only?: unknown;
+    };
     if (!field) return res.status(400).json({ message: "Missing field name" });
     if (!isRosterColumnType(type))
       return res.status(400).json({ message: "Invalid column type" });
+    if (read_only !== undefined && typeof read_only !== "boolean")
+      return res.status(400).json({ message: "Invalid read_only" });
     try {
       return res
         .status(201)
-        .json(await organizer.addCustomRosterColumn(tournamentId, field, type));
+        .json(
+          await organizer.addCustomRosterColumn(
+            tournamentId,
+            field,
+            type,
+            read_only ?? false,
+          ),
+        );
     } catch (e) {
       if (e instanceof AlreadyExistsError)
         return res.status(409).json({ message: e.message });
@@ -3302,7 +3322,8 @@ router.post(
  *             properties:
  *               originalField: { type: string }
  *               field: { type: string }
- *               type: { type: string, enum: [int, string] }
+ *               type: { type: string, enum: [int, string, boolean] }
+ *               read_only: { type: boolean }
  *     responses:
  *       200: { description: Updated column }
  *       400: { description: Missing/invalid fields }
@@ -3322,11 +3343,16 @@ router.put(
         : "";
     const field =
       typeof req.body?.field === "string" ? req.body.field.trim() : "";
-    const { type } = req.body as { type?: unknown };
+    const { type, read_only } = req.body as {
+      type?: unknown;
+      read_only?: unknown;
+    };
     if (!originalField || !field)
       return res.status(400).json({ message: "Missing field name" });
     if (!isRosterColumnType(type))
       return res.status(400).json({ message: "Invalid column type" });
+    if (read_only !== undefined && typeof read_only !== "boolean")
+      return res.status(400).json({ message: "Invalid read_only" });
     try {
       return res
         .status(200)
@@ -3336,6 +3362,7 @@ router.put(
             originalField,
             field,
             type,
+            read_only,
           ),
         );
     } catch (e) {

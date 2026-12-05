@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import type { ICustomRosterColumn } from "@mock-scores/shared";
 import { apiFetch } from "../../auth/auth.ts";
 import LoadingPage from "../../layout/LoadingPage.tsx";
@@ -18,6 +19,7 @@ type ColumnType = ICustomRosterColumn["type"];
 const TYPE_LABELS: Record<ColumnType, string> = {
   string: "Text",
   int: "Number",
+  boolean: "Yes / No",
 };
 
 export const CustomRosterFields = ({ tournamentId }: Props) => {
@@ -28,8 +30,14 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
   const [showModal, setShowModal] = useState(false);
   // The column being edited, identified by its original field name. `null` = adding.
   const [editingField, setEditingField] = useState<string | null>(null);
-  const [field, setField] = useState("");
-  const [type, setType] = useState<ColumnType>("string");
+  const { register, handleSubmit, reset, control } = useForm<{
+    field: string;
+    type: ColumnType;
+    read_only: boolean;
+  }>({
+    defaultValues: { field: "", type: "string", read_only: false },
+  });
+  const field = useWatch({ control, name: "field" });
   const [formError, setFormError] = useState<string | null>(null);
   const confirmRemove = useConfirmRemove<ICustomRosterColumn>();
 
@@ -43,21 +51,27 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
 
   const openAddModal = () => {
     setEditingField(null);
-    setField("");
-    setType("string");
+    reset({ field: "", type: "string", read_only: false });
     setFormError(null);
     setShowModal(true);
   };
 
   const openEditModal = (col: ICustomRosterColumn) => {
     setEditingField(col.field);
-    setField(col.field);
-    setType(col.type);
+    reset({ field: col.field, type: col.type, read_only: col.read_only });
     setFormError(null);
     setShowModal(true);
   };
 
-  const handleSave = async () => {
+  const handleSave = async ({
+    field,
+    type,
+    read_only,
+  }: {
+    field: string;
+    type: ColumnType;
+    read_only: boolean;
+  }) => {
     const trimmed = field.trim();
     if (!trimmed) {
       setFormError("Field name is required");
@@ -74,6 +88,7 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
               originalField: editingField,
               field: trimmed,
               type,
+              read_only,
             }),
           },
         );
@@ -90,7 +105,7 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
           `/organizer/tournament/${tournamentId}/roster-columns`,
           {
             method: "POST",
-            body: JSON.stringify({ field: trimmed, type }),
+            body: JSON.stringify({ field: trimmed, type, read_only }),
           },
         );
         if (!r.ok) {
@@ -145,13 +160,14 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
             <tr>
               <th>Field Name</th>
               <th>Type</th>
+              <th>Read only</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
             {columns.length === 0 && (
               <tr>
-                <td colSpan={3} className="dash-empty-cell">
+                <td colSpan={4} className="dash-empty-cell">
                   No custom roster fields yet.
                 </td>
               </tr>
@@ -160,6 +176,7 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
               <tr key={col.field}>
                 <td className="dash-team-code">{col.field}</td>
                 <td>{TYPE_LABELS[col.type]}</td>
+                <td>{col.read_only ? "Yes" : "No"}</td>
                 <td>
                   <div className="dash-actions-cell">
                     <button
@@ -192,10 +209,7 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
             {formError && <div className="tc-error-banner">{formError}</div>}
             <form
               className="tc-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSave();
-              }}
+              onSubmit={handleSubmit(handleSave)}
               noValidate
             >
               <div className="tc-field">
@@ -207,8 +221,7 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
                   type="text"
                   className="tc-input"
                   required
-                  value={field}
-                  onChange={(e) => setField(e.target.value)}
+                  {...register("field")}
                   placeholder="e.g. Grade Level"
                 />
               </div>
@@ -219,12 +232,22 @@ export const CustomRosterFields = ({ tournamentId }: Props) => {
                 <select
                   id="crf-type"
                   className="tc-input"
-                  value={type}
-                  onChange={(e) => setType(e.target.value as ColumnType)}
+                  {...register("type")}
                 >
                   <option value="string">Text</option>
                   <option value="int">Number</option>
+                  <option value="boolean">Yes / No</option>
                 </select>
+              </div>
+              <div className="tc-field">
+                <label htmlFor="crf-read-only">
+                  <input
+                    id="crf-read-only"
+                    type="checkbox"
+                    {...register("read_only")}
+                  />
+                  Read only for coaches
+                </label>
               </div>
               <div className="confirm-actions">
                 <button type="button" onClick={() => setShowModal(false)}>

@@ -11,7 +11,12 @@ import type {
   ITournament,
   ICustomRosterColumn,
 } from "@mock-scores/shared";
-import { AlreadyExistsError, DbError, NotFoundError } from "../errors";
+import {
+  AlreadyExistsError,
+  DbError,
+  ImproperDataError,
+  NotFoundError,
+} from "../errors";
 import {
   ICustomRosterColumnRow,
   ITeamRow,
@@ -370,12 +375,19 @@ export async function replaceTeamOwner(
   }
 }
 
+const STUDENT_CUSTOM_DATA = `COALESCE((
+  SELECT jsonb_agg(jsonb_build_object('column_id', v.column_id, 'value', v.value) ORDER BY c.position)
+  FROM custom_roster_column_values v
+  JOIN custom_roster_column_definitions c ON c.id=v.column_id
+  WHERE v.student_id=s.student_id
+), '[]'::jsonb)`;
+
 export async function getStudents(teamId: string): Promise<IStudent[]> {
   return (
     (
       await dbQuery<IStudent>(
-        `SELECT student_id, team_id, student_name, pronouns, COALESCE(custom_data, '[]'::jsonb) AS custom_data
-         FROM team_rostered_students WHERE team_id=$1 ORDER BY student_name`,
+        `SELECT s.student_id, s.team_id, s.student_name, s.pronouns, ${STUDENT_CUSTOM_DATA} AS custom_data
+     FROM team_rostered_students s WHERE s.team_id=$1 ORDER BY s.student_name`,
         [teamId],
       )
     )?.rows ?? []
@@ -388,36 +400,87 @@ export async function getRosterColumnsByTeam(
 ): Promise<ICustomRosterColumn[]> {
   const rows = (
     await dbQuery<ICustomRosterColumnRow>(
-      `SELECT crc.tournament_id, crc.position, crc.type, crc.column_name
-         FROM custom_roster_column_definitions crc
-         JOIN teams t ON t.tournament_id = crc.tournament_id
-         WHERE t.id = $1
-         ORDER BY crc.position`,
+      `SELECT crc.id, crc.tournament_id, crc.position, crc.type, crc.column_name, crc.read_only
+     FROM custom_roster_column_definitions crc
+     JOIN teams t ON t.tournament_id = crc.tournament_id
+     WHERE t.id = $1 ORDER BY crc.position`,
       [teamId],
     )
   )?.rows;
   if (rows === undefined) throw new DbError("getRosterColumnsByTeam");
-  return rows.map<ICustomRosterColumn>((row) => ({
+  return rows.map((row) => ({
+    id: row.id,
     field: row.column_name,
     type: row.type,
+    read_only: row.read_only,
   }));
 }
 
-/** Overwrites a student's custom_data (values for the tournament's custom roster columns). */
+/** Replaces editable values atomically, preserving read-only values for coaches. */
 export async function updateStudentCustomData(
   studentId: string,
   customData: NonNullable<IStudent["custom_data"]>,
+  coachTeamId?: string,
+  organizerTeamId?: string,
+  tournamentId?: string,
 ): Promise<IStudent> {
-  const row = (
-    await dbQuery<IStudent>(
-      `UPDATE team_rostered_students SET custom_data=$1::jsonb
-         WHERE student_id=$2
-         RETURNING student_id, team_id, student_name, pronouns, COALESCE(custom_data, '[]'::jsonb) AS custom_data`,
-      [JSON.stringify(customData), studentId],
-    )
-  )?.rows[0];
-  if (!row) throw new NotFoundError("student");
-  return row;
+  return withTransaction(async (client) => {
+    const student = (
+      await client.query<IStudent>(
+        `SELECT s.student_id, s.team_id, s.student_name, s.pronouns
+       FROM team_rostered_students s JOIN teams t ON t.id=s.team_id
+       WHERE s.student_id=$1 AND ($2::uuid IS NULL OR s.team_id=$2)
+         AND ($3::uuid IS NULL OR t.tournament_id=$3) FOR UPDATE OF s`,
+        [
+          studentId,
+          coachTeamId ?? organizerTeamId ?? null,
+          tournamentId ?? null,
+        ],
+      )
+    ).rows[0];
+    if (!student) throw new NotFoundError("student");
+    const columns = (
+      await client.query<ICustomRosterColumnRow>(
+        `SELECT c.* FROM custom_roster_column_definitions c
+       JOIN teams t ON t.tournament_id=c.tournament_id WHERE t.id=$1 FOR SHARE OF c`,
+        [student.team_id],
+      )
+    ).rows;
+    const byId = new Map(columns.map((c) => [c.id, c]));
+    const seen = new Set<string>();
+    for (const datum of customData) {
+      const column = byId.get(datum.column_id);
+      if (!column || seen.has(datum.column_id))
+        throw new ImproperDataError("Invalid roster column");
+      seen.add(datum.column_id);
+      if (
+        (column.type === "string" && typeof datum.value !== "string") ||
+        (column.type === "int" &&
+          (typeof datum.value !== "number" ||
+            !Number.isSafeInteger(datum.value))) ||
+        (column.type === "boolean" && typeof datum.value !== "boolean")
+      )
+        throw new ImproperDataError("Invalid roster value");
+    }
+    await client.query(
+      `DELETE FROM custom_roster_column_values v USING custom_roster_column_definitions c
+       WHERE v.student_id=$1 AND v.column_id=c.id AND ($2::boolean = false OR NOT c.read_only)`,
+      [studentId, Boolean(coachTeamId)],
+    );
+    for (const datum of customData) {
+      if (coachTeamId && byId.get(datum.column_id)?.read_only) continue;
+      await client.query(
+        `INSERT INTO custom_roster_column_values (student_id, column_id, value) VALUES ($1, $2, $3::jsonb)`,
+        [studentId, datum.column_id, JSON.stringify(datum.value)],
+      );
+    }
+    const result = await client.query<IStudent>(
+      `SELECT s.student_id, s.team_id, s.student_name, s.pronouns, ${STUDENT_CUSTOM_DATA} AS custom_data
+       FROM team_rostered_students s WHERE s.student_id=$1`,
+      [studentId],
+    );
+    return result.rows[0];
+  });
 }
 
 export async function addStudent(

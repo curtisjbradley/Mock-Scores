@@ -222,8 +222,10 @@ export interface ITournamentSummaryRow {
 }
 
 export interface ICustomRosterColumnRow {
+  id: string;
   tournament_id: string;
   position: number;
-  type: "string" | "int";
+  type: "string" | "int" | "boolean";
   column_name: string;
+  read_only: boolean;
 }
