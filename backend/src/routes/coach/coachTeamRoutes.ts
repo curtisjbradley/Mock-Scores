@@ -326,9 +326,8 @@ router.get(
  *                 items:
  *                   type: object
  *                   properties:
- *                     field: { type: string }
- *                     type: { type: string, enum: [int, string] }
- *                     value: { oneOf: [{ type: string }, { type: number }] }
+ *                     column_id: { type: string, format: uuid }
+ *                     value: { oneOf: [{ type: string }, { type: integer }, { type: boolean }] }
  *     responses:
  *       200: { description: Updated student }
  *       400: { description: Invalid student ID or custom_data }
@@ -336,7 +335,9 @@ router.get(
  */
 router.put(
   "/students/:studentId/custom-data",
-  authedHandler(updateStudentCustomDataHandler),
+  authedHandler((req, res) =>
+    updateStudentCustomDataHandler(req, res, req.params.teamId as string),
+  ),
 );
 
 /**

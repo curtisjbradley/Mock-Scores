@@ -400,7 +400,6 @@ create table team_rostered_students
         references teams (id) on delete cascade,
     student_name text                           not null,
     pronouns     text,
-    custom_data jsonb default null,
     unique (team_id, student_name)
 );
 
@@ -890,15 +889,24 @@ DO $$
         INSERT INTO scoring_template_fields (template_category_id, label, min_score, max_score, multiplier, assignable, prosecution, defense, position, visible_to_scorers)
         VALUES (v_cat, 'Deductions', 0, 100, -1, false, true, true, 0, false);
     END $$;
-create type custom_roster_col_data_type as enum ('int', 'string');
+create type custom_roster_col_data_type as enum ('int', 'string', 'boolean');
 
 CREATE TABLE custom_roster_column_definitions (
+                                                  id uuid primary key default gen_random_uuid(),
                                                   tournament_id uuid not null references tournaments(id),
                                                   position integer not null default 0,
                                                   type custom_roster_col_data_type not null default 'string',
-                                                  column_name text not null
+                                                  column_name text not null,
+                                                  read_only boolean not null default false
 );
 
 
 create index idx_custom_roster_columns on custom_roster_column_definitions(tournament_id);
+
+CREATE TABLE custom_roster_column_values (
+    student_id uuid NOT NULL REFERENCES team_rostered_students(student_id) ON DELETE CASCADE,
+    column_id uuid NOT NULL REFERENCES custom_roster_column_definitions(id) ON DELETE CASCADE,
+    value jsonb NOT NULL CHECK (jsonb_typeof(value) IN ('string', 'number', 'boolean')),
+    PRIMARY KEY (student_id, column_id)
+);
 

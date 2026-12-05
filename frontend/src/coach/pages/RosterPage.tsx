@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type {
   IStudent,
   IStudentAssignment,
@@ -17,6 +17,7 @@ import "../../organizer/styles/organizer.css";
 import "../../organizer/styles/tabs.css";
 import "../../organizer/styles/round-view.css";
 import "../styles/roster.css";
+import Tooltip from "../../shared/components/Tooltip.tsx";
 
 const PRONOUN_OPTIONS = [
   { value: "he/him", label: "he/him (Mr)" },
@@ -341,6 +342,7 @@ export default function RosterPage() {
     addStudent,
     removeStudent,
     setStudentCustomData,
+    isOrganizerView,
   } = useCoachContext();
 
   const [name, setName] = useState("");
@@ -352,8 +354,8 @@ export default function RosterPage() {
   const [openSide, setOpenSide] = useState<"p" | "d" | null>(null);
 
   // Reads a student's stored value for a custom column (blank if unset).
-  const customValue = (student: IStudent, field: string): string => {
-    const entry = student.custom_data?.find((d) => d.field === field);
+  const customValue = (student: IStudent, columnId: string): string => {
+    const entry = student.custom_data?.find((d) => d.column_id === columnId);
     return entry != null ? String(entry.value) : "";
   };
 
@@ -364,9 +366,9 @@ export default function RosterPage() {
     col: ICustomRosterColumn,
     raw: string,
   ) => {
-    if (customValue(student, col.field) === raw.trim()) return;
+    if (customValue(student, col.id) === raw.trim()) return;
     const others = (student.custom_data ?? []).filter(
-      (d) => d.field !== col.field,
+      (d) => d.column_id !== col.id,
     );
     const trimmed = raw.trim();
     const next =
@@ -375,13 +377,61 @@ export default function RosterPage() {
         : [
             ...others,
             {
-              field: col.field,
-              type: col.type,
-              value: col.type === "int" ? Number(trimmed) : trimmed,
+              column_id: col.id,
+              value:
+                col.type === "int"
+                  ? Number(trimmed)
+                  : col.type === "boolean"
+                    ? trimmed === "true"
+                    : trimmed,
             },
           ];
     setStudentCustomData(student.student_id, next);
   };
+
+  function customRosterColumnElement(s: IStudent, col: ICustomRosterColumn) {
+    const disabled = col.read_only && !isOrganizerView;
+    const wrap = (element: ReactNode) =>
+      disabled ? (
+        <Tooltip
+          content={"This field can only be modified by tournament organizers."}
+        >
+          {element}
+        </Tooltip>
+      ) : (
+        element
+      );
+
+    return (
+      <td key={col.id} data-label={col.field}>
+        {wrap(
+          col.type === "boolean" ? (
+            <select
+              className="rv-select roster-custom-input"
+              value={customValue(s, col.id)}
+              disabled={col.read_only && !isOrganizerView}
+              aria-label={`${col.field} for ${s.student_name}`}
+              onChange={(e) => commitCustomValue(s, col, e.target.value)}
+            >
+              <option value="">Not set</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          ) : (
+            <input
+              className="rv-select roster-custom-input"
+              type={col.type === "int" ? "number" : "text"}
+              inputMode={col.type === "int" ? "numeric" : undefined}
+              defaultValue={customValue(s, col.id)}
+              readOnly={col.read_only && !isOrganizerView}
+              aria-label={`${col.field} for ${s.student_name}`}
+              onBlur={(e) => commitCustomValue(s, col, e.target.value)}
+            />
+          ),
+        )}
+      </td>
+    );
+  }
 
   const submit = () => {
     setSubmitted(true);
@@ -487,32 +537,21 @@ export default function RosterPage() {
                 <th>Name</th>
                 <th>Pronouns</th>
                 {rosterColumns.map((col) => (
-                  <th key={col.field}>{col.field}</th>
+                  <th key={col.id}>{col.field}</th>
                 ))}
                 <th></th>
               </tr>
             </thead>
             <tbody>
-              {students.map((s) => (
+              {students.map((s: IStudent) => (
                 <tr key={s.student_id}>
                   <td className="dash-team-code" data-label="Name">
                     {s.student_name}
                   </td>
                   <td data-label="Pronouns">{s.pronouns ?? "-"}</td>
-                  {rosterColumns.map((col) => (
-                    <td key={col.field} data-label={col.field}>
-                      <input
-                        className="rv-select roster-custom-input"
-                        type={col.type === "int" ? "number" : "text"}
-                        inputMode={col.type === "int" ? "numeric" : undefined}
-                        defaultValue={customValue(s, col.field)}
-                        aria-label={`${col.field} for ${s.student_name}`}
-                        onBlur={(e) =>
-                          commitCustomValue(s, col, e.target.value)
-                        }
-                      />
-                    </td>
-                  ))}
+                  {rosterColumns.map((col) =>
+                    customRosterColumnElement(s, col),
+                  )}
                   <td data-label="Actions">
                     <DangerButton onClick={() => confirmRemove.open(s)}>
                       Remove

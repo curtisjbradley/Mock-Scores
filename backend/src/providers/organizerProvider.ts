@@ -3077,8 +3077,10 @@ export async function getCustomRosterColumns(
   if (rows === undefined) throw new NotFoundError("Could not query columns");
 
   return rows.map<ICustomRosterColumn>((row) => ({
+    id: row.id,
     field: row.column_name,
     type: row.type,
+    read_only: row.read_only,
   }));
 }
 
@@ -3086,7 +3088,7 @@ export interface IRosterExportRow {
   team_name: string;
   student_name: string;
   pronouns: string | null;
-  custom_data: { field: string; type: string; value: string | number }[] | null;
+  custom_data: { column_id: string; value: string | number | boolean }[] | null;
 }
 
 /** All rostered students across every team in the tournament, ordered by team then student. */
@@ -3097,7 +3099,7 @@ export async function getAllRosters(
     `SELECT t.name AS team_name,
                                                            trs.student_name,
                                                            trs.pronouns,
-                                                           trs.custom_data
+                                                           COALESCE((SELECT jsonb_agg(jsonb_build_object('column_id', v.column_id, 'value', v.value)) FROM custom_roster_column_values v WHERE v.student_id=trs.student_id), '[]'::jsonb) AS custom_data
                                                     FROM teams t
                                                              JOIN team_rostered_students trs ON trs.team_id = t.id
                                                     WHERE t.tournament_id = $1
@@ -3111,7 +3113,8 @@ export async function getAllRosters(
 export async function addCustomRosterColumn(
   tournamentId: string,
   field: string,
-  type: "int" | "string",
+  type: "int" | "string" | "boolean",
+  readOnly = false,
 ): Promise<ICustomRosterColumn> {
   // Reject a duplicate column name within the tournament — student custom_data
   // is keyed by column name, so names must be unique per tournament.
@@ -3129,23 +3132,29 @@ export async function addCustomRosterColumn(
   // Append after the current highest position.
   const row = (
     await dbQuery<ICustomRosterColumnRow>(
-      `INSERT INTO custom_roster_column_definitions (tournament_id, position, type, column_name)
+      `INSERT INTO custom_roster_column_definitions (tournament_id, position, type, column_name, read_only)
                                                         VALUES ($1, COALESCE((SELECT MAX(position) + 1
                                                                               FROM custom_roster_column_definitions
-                                                                              WHERE tournament_id = $1), 0), $2, $3)
+                                                                              WHERE tournament_id = $1), 0), $2, $3, $4)
                                                         RETURNING *`,
-      [tournamentId, type, field],
+      [tournamentId, type, field, readOnly],
     )
   )?.rows[0];
   if (!row) throw new DbError("addCustomRosterColumn");
-  return { field: row.column_name, type: row.type };
+  return {
+    id: row.id,
+    field: row.column_name,
+    type: row.type,
+    read_only: row.read_only,
+  };
 }
 
 export async function updateCustomRosterColumn(
   tournamentId: string,
   originalField: string,
   field: string,
-  type: "int" | "string",
+  type: "int" | "string" | "boolean",
+  readOnly?: boolean,
 ): Promise<ICustomRosterColumn> {
   // When renaming, ensure the new name does not collide with a different column.
   if (originalField.toLowerCase() !== field.toLowerCase()) {
@@ -3163,12 +3172,29 @@ export async function updateCustomRosterColumn(
 
   const row = (
     await dbQuery<ICustomRosterColumnRow>(
-      "UPDATE custom_roster_column_definitions SET column_name=$1, type=$2 WHERE tournament_id=$3 AND column_name=$4 RETURNING *",
-      [field, type, tournamentId, originalField],
+      "UPDATE custom_roster_column_definitions SET column_name=$1, type=$2, read_only=COALESCE($5, read_only) WHERE tournament_id=$3 AND column_name=$4 AND (type=$2 OR NOT EXISTS (SELECT 1 FROM custom_roster_column_values v WHERE v.column_id=custom_roster_column_definitions.id)) RETURNING *",
+      [field, type, tournamentId, originalField, readOnly ?? null],
     )
   )?.rows[0];
-  if (!row) throw new NotFoundError("roster column");
-  return { field: row.column_name, type: row.type };
+  if (!row) {
+    const existing = (
+      await dbQuery<{ id: string }>(
+        "SELECT id FROM custom_roster_column_definitions WHERE tournament_id=$1 AND column_name=$2",
+        [tournamentId, originalField],
+      )
+    )?.rows[0];
+    if (existing)
+      throw new AlreadyExistsError(
+        "Cannot change the type of a field with saved values",
+      );
+    throw new NotFoundError("roster column");
+  }
+  return {
+    id: row.id,
+    field: row.column_name,
+    type: row.type,
+    read_only: row.read_only,
+  };
 }
 
 export async function deleteCustomRosterColumn(
